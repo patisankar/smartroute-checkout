@@ -19,7 +19,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProviderExecutionApiIntegrationTest {
     private static final String SERVICE_TOKEN = "integration-test-token";
@@ -47,6 +47,9 @@ class ProviderExecutionApiIntegrationTest {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("app.service-token", () -> SERVICE_TOKEN);
         registry.add("app.mcp-service-token", () -> MCP_SERVICE_TOKEN);
+        registry.add("app.oauth.token-url", () -> "http://localhost:0/token");
+        registry.add("app.oauth.client-id", () -> "test-client");
+        registry.add("app.oauth.client-secret", () -> "test-secret");
     }
 
     @BeforeEach
@@ -85,6 +88,32 @@ class ProviderExecutionApiIntegrationTest {
         var response = http.postForEntity("http://localhost:" + port + "/mcp", "{}", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void rejectsReplayWithADifferentProviderAndKeepsTheOriginalExecution() {
+        var first = http.postForEntity(endpoint(), authorized(request("northstar")), ProviderExecutionResponse.class);
+        var conflicting = http.postForEntity(endpoint(), authorized(request("bluebank")), String.class);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(conflicting.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(repository.count()).isEqualTo(1);
+        assertThat(repository.findByPaymentAttemptId(501L).orElseThrow().getProviderKey()).isEqualTo("northstar");
+    }
+
+    @Test
+    void mcpEndpointAcceptsTheMcpTokenButNotTheExecutionToken() {
+        HttpHeaders executionToken = new HttpHeaders();
+        executionToken.setContentType(MediaType.APPLICATION_JSON);
+        executionToken.set("X-Mcp-Service-Token", SERVICE_TOKEN);
+        var wrong = http.postForEntity("http://localhost:" + port + "/mcp", new HttpEntity<>("{}", executionToken), String.class);
+        assertThat(wrong.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        HttpHeaders mcpToken = new HttpHeaders();
+        mcpToken.setContentType(MediaType.APPLICATION_JSON);
+        mcpToken.set("X-Mcp-Service-Token", MCP_SERVICE_TOKEN);
+        var right = http.postForEntity("http://localhost:" + port + "/mcp", new HttpEntity<>("{}", mcpToken), String.class);
+        assertThat(right.getStatusCode()).isNotEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     @Test

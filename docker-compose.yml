@@ -22,8 +22,24 @@ services:
       timeout: 3s
       retries: 10
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin # local development only
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+    volumes: ["./keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["8180:8080"]
+
   ml:
+    # Optional: start with `docker compose --profile ml up`. Rails falls back to rules without it.
+    profiles: ["ml"]
     build: ./ml
+    environment:
+      ML_SERVICE_TOKEN: local-ml-token
     ports: ["8000:8000"]
     volumes: ["ml_data:/app/data"]
     healthcheck:
@@ -43,6 +59,9 @@ services:
       JAVA_SERVICE_TOKEN: local-development-token
       MCP_SERVICE_TOKEN: local-mcp-token
       RAILS_API_URL: http://api:3000
+      OAUTH_TOKEN_URL: http://keycloak:8080/realms/smartroute/protocol/openid-connect/token
+      OAUTH_CLIENT_ID: smartroute-mcp
+      OAUTH_CLIENT_SECRET: local-mcp-client-secret
     ports: ["8081:8081"]
     depends_on:
       db: { condition: service_healthy }
@@ -63,8 +82,12 @@ services:
       DB_PASSWORD: postgres
       REDIS_URL: redis://redis:6379/0
       ML_URL: http://ml:8000
+      ML_SERVICE_TOKEN: local-ml-token
       JAVA_EXECUTION_URL: http://java-execution:8081
       JAVA_SERVICE_TOKEN: local-development-token
+      OIDC_ISSUER: http://localhost:8180/realms/smartroute
+      OIDC_JWKS_URL: http://keycloak:8080/realms/smartroute/protocol/openid-connect/certs
+      OIDC_AUDIENCE: smartroute-api
       FRONTEND_ORIGIN: http://localhost:5173
     command: sh -c "bundle exec rails db:prepare && bundle exec rails server -b 0.0.0.0"
     ports: ["3000:3000"]
@@ -77,8 +100,10 @@ services:
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
-      ml: { condition: service_healthy }
-      java-execution: { condition: service_healthy }
+      # Rails degrades gracefully (rules fallback / unknown + replay), so don't block on these.
+      ml: { condition: service_started, required: false }
+      java-execution: { condition: service_started }
+      keycloak: { condition: service_started }
 
   worker:
     build: ./backend
@@ -90,6 +115,7 @@ services:
       DB_PASSWORD: postgres
       REDIS_URL: redis://redis:6379/0
       ML_URL: http://ml:8000
+      ML_SERVICE_TOKEN: local-ml-token
     command: bundle exec sidekiq -C config/sidekiq.yml
     depends_on:
       api: { condition: service_healthy }
@@ -101,6 +127,8 @@ services:
       target: dev
     environment:
       VITE_API_URL: http://localhost:3000
+      VITE_OIDC_AUTHORITY: http://localhost:8180/realms/smartroute
+      VITE_OIDC_CLIENT_ID: smartroute-web
     ports: ["5173:5173"]
     depends_on:
       api: { condition: service_healthy }

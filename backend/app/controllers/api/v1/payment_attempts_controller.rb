@@ -1,8 +1,10 @@
 module Api
   module V1
     class PaymentAttemptsController < ApplicationController
+      include Authentication
+
       def index
-        attempts = PaymentAttempt.order(created_at: :desc).limit(100)
+        attempts = visible_attempts.order(created_at: :desc).limit(100)
         render json: attempts.map { |attempt|
           {
             id: attempt.id,
@@ -17,7 +19,7 @@ module Api
       end
 
       def show
-        attempt = PaymentAttempt.find_by(id: params[:id])
+        attempt = visible_attempts.find_by(id: params[:id])
         return render json: { error: "Payment attempt not found" }, status: :not_found unless attempt
 
         render json: {

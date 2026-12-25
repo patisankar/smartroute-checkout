@@ -16,8 +16,18 @@ public class CheckoutMcpTools {
 
     public CheckoutMcpTools(
             RestClient.Builder builder,
-            @Value("${app.rails-api-url}") String railsApiUrl) {
-        this.rails = builder.baseUrl(railsApiUrl).build();
+            @Value("${app.rails-api-url}") String railsApiUrl,
+            RailsTokenProvider tokens) {
+        var requestFactory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(2_000);
+        requestFactory.setReadTimeout(5_000);
+        this.rails = builder.baseUrl(railsApiUrl)
+                .requestFactory(requestFactory)
+                .requestInterceptor((request, body, execution) -> {
+                    request.getHeaders().setBearerAuth(tokens.token());
+                    return execution.execute(request, body);
+                })
+                .build();
     }
 
     @McpTool(name = "list_recent_payment_attempts",
@@ -82,6 +92,8 @@ public class CheckoutMcpTools {
             return response == null ? "Rails API returned an empty response." : response;
         } catch (RestClientResponseException error) {
             return "Rails API returned HTTP " + error.getStatusCode().value() + ": " + error.getResponseBodyAsString();
+        } catch (IllegalStateException error) {
+            return "Could not authenticate to the Rails API; no result was confirmed.";
         } catch (ResourceAccessException error) {
             return "Rails API is unavailable; no result was confirmed. Retry with the same idempotency key if you submitted a checkout.";
         }

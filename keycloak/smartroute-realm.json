@@ -1,0 +1,103 @@
+{
+  "realm": "smartroute",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      { "name": "ops", "description": "Operations: can view every merchant's payment attempts" },
+      { "name": "merchant", "description": "Merchant: can view their own payment attempts" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "smartroute-web",
+      "name": "SmartRoute web app",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:5173"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "smartroute-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "smartroute-api", "access.token.claim": "true", "id.token.claim": "false" }
+        },
+        {
+          "name": "realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "realm_access.roles", "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false" }
+        },
+        {
+          "name": "merchant-id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": { "claim.name": "merchant_id", "claim.value": "demo", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false" }
+        }
+      ]
+    },
+    {
+      "clientId": "smartroute-mcp",
+      "name": "SmartRoute MCP server (machine to machine)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "local-mcp-client-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "smartroute-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "smartroute-api", "access.token.claim": "true", "id.token.claim": "false" }
+        },
+        {
+          "name": "realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "realm_access.roles", "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false" }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ops",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ops@example.test",
+      "firstName": "Olivia",
+      "lastName": "Ops",
+      "credentials": [{ "type": "password", "value": "ops", "temporary": false }],
+      "realmRoles": ["ops"]
+    },
+    {
+      "username": "merchant",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "merchant@example.test",
+      "firstName": "Marco",
+      "lastName": "Merchant",
+      "credentials": [{ "type": "password", "value": "merchant", "temporary": false }],
+      "realmRoles": ["merchant"]
+    },
+    {
+      "username": "service-account-smartroute-mcp",
+      "enabled": true,
+      "serviceAccountClientId": "smartroute-mcp",
+      "realmRoles": ["ops"]
+    }
+  ]
+}

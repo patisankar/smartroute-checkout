@@ -14,6 +14,12 @@ data:
   JAVA_EXECUTION_URL: http://smart-checkout-java:8081
   RAILS_API_URL: http://smart-checkout-api:3000
   FRONTEND_ORIGIN: https://checkout.example.com
+  # OIDC provider (Keycloak, Entra ID, Okta, ...). Replace the placeholders.
+  OIDC_ISSUER: https://idp.example.com/realms/smartroute
+  OIDC_JWKS_URL: https://idp.example.com/realms/smartroute/protocol/openid-connect/certs
+  OIDC_AUDIENCE: smartroute-api
+  OAUTH_TOKEN_URL: https://idp.example.com/realms/smartroute/protocol/openid-connect/token
+  OAUTH_CLIENT_ID: smartroute-mcp
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -102,6 +108,8 @@ spec:
               valueFrom: { secretKeyRef: { name: smart-checkout-secrets, key: JAVA_SERVICE_TOKEN } }
             - name: MCP_SERVICE_TOKEN
               valueFrom: { secretKeyRef: { name: smart-checkout-secrets, key: MCP_SERVICE_TOKEN } }
+            - name: OAUTH_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: smart-checkout-secrets, key: OAUTH_CLIENT_SECRET } }
             - name: DB_PASSWORD
               valueFrom: { secretKeyRef: { name: smart-checkout-secrets, key: DB_PASSWORD } }
           readinessProbe:
@@ -146,6 +154,8 @@ spec:
           envFrom:
             - configMapRef: { name: smart-checkout-config }
           env:
+            - name: ML_SERVICE_TOKEN
+              valueFrom: { secretKeyRef: { name: smart-checkout-secrets, key: ML_SERVICE_TOKEN } }
             - name: DB_PASSWORD
               valueFrom: { secretKeyRef: { name: smart-checkout-secrets, key: DB_PASSWORD } }
             - name: SECRET_KEY_BASE
@@ -174,6 +184,9 @@ spec:
           image: replace-with-registry/smart-checkout-ml:dev
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - name: ML_SERVICE_TOKEN
+              valueFrom: { secretKeyRef: { name: smart-checkout-secrets, key: ML_SERVICE_TOKEN } }
           volumeMounts:
             - { name: ml-data, mountPath: /app/data }
           readinessProbe:
@@ -260,10 +273,6 @@ spec:
             pathType: Exact
             backend:
               service: { name: smart-checkout-api, port: { number: 3000 } }
-          - path: /mcp
-            pathType: Prefix
-            backend:
-              service: { name: smart-checkout-java, port: { number: 8081 } }
           - path: /
             pathType: Prefix
             backend:

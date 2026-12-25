@@ -1,11 +1,14 @@
 """Bounded scoring API; Rails owns provider eligibility and payment state."""
 from pathlib import Path
+import hmac
+import logging
+import os
 import sys
 from threading import Lock
 import json
 import joblib
 import pandas as pd
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from typing import Literal
 
@@ -13,11 +16,15 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 from smart_checkout_ml.features import feature_frame
 from smart_checkout_ml.data import PROVIDERS
-from smart_checkout_ml.training import MODEL_PATH, OBSERVED, train_from_observed
+from smart_checkout_ml.training import MODEL_PATH, OBSERVED, read_observed, train_from_observed
 
 app = FastAPI(title="Smart Checkout ML", version="0.2.0")
 model_lock = Lock()
 training_lock = Lock()
+outcome_lock = Lock()
+known_ids: set | None = None
+CHECKPOINT = ROOT / "data" / "trained_outcome_count.txt"
+logger = logging.getLogger("smart_checkout_ml")
 model = None
 model_version = "cold-start-prior"
 
@@ -45,32 +52,54 @@ class Outcome(BaseModel):
 
 
 def load_model():
+    """Load the serving model; keep the current one (or the cold-start prior) if the file is unreadable."""
     global model, model_version
-    if MODEL_PATH.exists():
+    if not MODEL_PATH.exists():
+        return
+    try:
         artifact = joblib.load(MODEL_PATH)
-        with model_lock:
-            model = artifact["model"]
-            model_version = artifact["version"]
+        loaded, version = artifact["model"], artifact["version"]
+    except Exception:
+        logger.exception("could not load model artifact; keeping current model")
+        return
+    with model_lock:
+        model = loaded
+        model_version = version
+
+
+def require_service_token(x_service_token: str | None = Header(default=None)):
+    """Fail closed: /outcomes and /train need ML_SERVICE_TOKEN to be configured and presented."""
+    expected = os.environ.get("ML_SERVICE_TOKEN", "")
+    if not expected or not hmac.compare_digest(expected.encode(), (x_service_token or "").encode()):
+        raise HTTPException(status_code=401, detail="unauthorized service call")
+
+
+def _ensure_outcomes_loaded():
+    """Load observed attempt ids once; callers must hold outcome_lock."""
+    global known_ids
+    if known_ids is None:
+        known_ids = {row["attempt_id"] for row in read_observed() if "attempt_id" in row}
 
 
 def retrain():
-    global model, model_version
     with training_lock:
+        with outcome_lock:
+            _ensure_outcomes_loaded()
+            count_at_start = len(known_ids)
         result = train_from_observed()
         load_model()
-        checkpoint = ROOT / "data" / "trained_outcome_count.txt"
-        count = sum(1 for _ in OBSERVED.open(encoding="utf-8")) if OBSERVED.exists() else 0
-        checkpoint.write_text(str(count), encoding="utf-8")
+        CHECKPOINT.parent.mkdir(parents=True, exist_ok=True)
+        # Rows that arrive during training stay "untrained" and count toward the next run.
+        CHECKPOINT.write_text(str(count_at_start), encoding="utf-8")
         return result
 
 
 def maybe_train():
-    if not OBSERVED.exists():
-        return
-    checkpoint = ROOT / "data" / "trained_outcome_count.txt"
-    count = sum(1 for _ in OBSERVED.open(encoding="utf-8"))
-    previous = int(checkpoint.read_text(encoding="utf-8").strip()) if checkpoint.exists() else 0
-    if count >= 100 and count - previous >= 100:
+    with outcome_lock:
+        _ensure_outcomes_loaded()
+        count = len(known_ids)
+    previous = int(CHECKPOINT.read_text(encoding="utf-8").strip()) if CHECKPOINT.exists() else 0
+    if count >= 100 and count - previous >= 100 and not training_lock.locked():
         retrain()
 
 @app.on_event("startup")
@@ -112,21 +141,21 @@ def score(payload: ScoreRequest):
     probabilities = current_model.predict_proba(feature_frame(rows))[:, 1]
     return {"scores": dict(zip(rows["provider"], probabilities.tolist())), "model_version": current_version}
 
-@app.post("/outcomes", status_code=202)
+@app.post("/outcomes", status_code=202, dependencies=[Depends(require_service_token)])
 def record_outcome(payload: Outcome, background_tasks: BackgroundTasks):
     OBSERVED.parent.mkdir(parents=True, exist_ok=True)
-    known_ids = set()
-    if OBSERVED.exists():
-        for line in OBSERVED.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                known_ids.add(json.loads(line)["attempt_id"])
-    if payload.attempt_id not in known_ids:
-        with OBSERVED.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(payload.model_dump()) + "\n")
+    with outcome_lock:
+        _ensure_outcomes_loaded()
+        if payload.attempt_id not in known_ids:
+            with OBSERVED.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(payload.model_dump()) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            known_ids.add(payload.attempt_id)
     background_tasks.add_task(maybe_train)
     return {"accepted": True}
 
-@app.post("/train", status_code=202)
+@app.post("/train", status_code=202, dependencies=[Depends(require_service_token)])
 def train(background_tasks: BackgroundTasks):
     if not (ROOT / "data" / "synthetic_outcomes.csv").exists():
         raise HTTPException(status_code=409, detail="Generate synthetic data first")

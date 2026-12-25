@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { authEnabled, restoreSession, signIn, signOut } from './auth'
 
 type Attempt = {
   id: number
@@ -26,19 +27,32 @@ export default function App() {
   const [error, setError] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
   const keyRef = useRef(idempotencyKey)
+  const [accessToken, setAccessToken] = useState<string | null>(null)
+  const [authReady, setAuthReady] = useState(!authEnabled)
 
   useEffect(() => { keyRef.current = idempotencyKey }, [idempotencyKey])
 
-  async function refreshAttempts() {
+  async function refreshAttempts(token: string | null = accessToken) {
+    if (!token) { setAttempts([]); return }
     try {
-      const response = await fetch(`${API}/api/v1/payment_attempts`)
+      const response = await fetch(`${API}/api/v1/payment_attempts`, { headers: { Authorization: `Bearer ${token}` } })
+      if (response.status === 401) { setAccessToken(null); setAttempts([]); return }
       if (response.ok) setAttempts(await response.json())
     } catch {
       // The checkout remains usable when the operations list is unavailable.
     }
   }
 
-  useEffect(() => { void refreshAttempts() }, [])
+  useEffect(() => {
+    restoreSession()
+      .then(user => {
+        const token = user && !user.expired ? user.access_token : null
+        setAccessToken(token)
+        void refreshAttempts(token)
+      })
+      .catch(() => setError('Sign-in could not be completed. Checkout still works; try signing in again.'))
+      .finally(() => setAuthReady(true))
+  }, [])
 
   async function submitCheckout(event: React.FormEvent) {
     event.preventDefault()
@@ -53,12 +67,16 @@ export default function App() {
           merchant_category: merchantCategory, payment_method: paymentMethod, channel,
         } }),
       })
-      const body = await response.json()
+      const body = await response.json().catch(() => ({}))
       if (!response.ok && response.status !== 202) throw new Error(body.error ?? body.detail ?? 'Checkout failed')
       setAttempt(body)
-      const nextKey = crypto.randomUUID()
-      keyRef.current = nextKey
-      setIdempotencyKey(nextKey)
+      // Only a final outcome ends this checkout. For pending/unknown keep the key so
+      // pressing Pay again replays the same attempt instead of creating a duplicate.
+      if (body.status === 'succeeded' || body.status === 'declined' || body.status === 'failed') {
+        const nextKey = crypto.randomUUID()
+        keyRef.current = nextKey
+        setIdempotencyKey(nextKey)
+      }
       void refreshAttempts()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not reach checkout API. Retry to reuse the same idempotency key.')
@@ -68,7 +86,7 @@ export default function App() {
   }
 
   return <main className="shell">
-    <header className="topbar"><div className="brand"><span className="brand-mark">S</span><span>SmartRoute Checkout</span></div><span className="environment">SIMULATED PAYMENTS</span></header>
+    <header className="topbar"><div className="brand"><span className="brand-mark">S</span><span>SmartRoute Checkout</span></div><span className="environment">SIMULATED PAYMENTS</span>{authEnabled && authReady && (accessToken ? <button className="refresh" onClick={() => void signOut()}>Sign out</button> : <button className="refresh" onClick={() => void signIn()}>Merchant sign in</button>)}</header>
     <section className="intro"><p className="eyebrow">PAYMENT ROUTING DEMO</p><h1>A better route to <em>paid.</em></h1><p className="lede">A checkout flow that ranks simulated payment providers, records every decision, and learns from outcomes in the background.</p></section>
     <div className="layout">
       <section className="panel checkout-panel">
@@ -86,7 +104,7 @@ export default function App() {
           <button className="pay-button" disabled={busy}>{busy ? 'Routing payment…' : `Pay $${Number(amount || 0).toFixed(2)}`}<span>→</span></button>
           {error && <p className="error">{error}</p>}
         </form>
-        {attempt && <div className={`result ${attempt.status}`}><strong>{attempt.status === 'succeeded' ? 'Payment approved' : attempt.status === 'declined' ? 'Payment declined' : 'Payment processing'}</strong><span>Attempt #{attempt.id} · {attempt.provider ?? 'route pending'} · {attempt.routing_reason ?? 'decision recorded'}</span></div>}
+        {attempt && <div className={`result ${attempt.status}`}><strong>{attempt.status === 'succeeded' ? 'Payment approved' : attempt.status === 'declined' ? 'Payment declined' : attempt.status === 'failed' ? 'Payment could not be processed' : 'Payment processing'}</strong><span>Attempt #{attempt.id} · {attempt.provider ?? 'route pending'} · {attempt.routing_reason ?? 'decision recorded'}</span></div>}
         <p className="fineprint">Demo environment · no real money moves</p>
       </section>
       <aside className="panel routing-panel"><div className="panel-heading"><div><p className="eyebrow">DECISION ENGINE</p><h2>How routing works</h2></div><span className="pulse" /></div>
@@ -97,7 +115,7 @@ export default function App() {
       </aside>
     </div>
     <section className="panel activity"><div className="panel-heading"><div><p className="eyebrow">MERCHANT VIEW</p><h2>Recent payment attempts</h2></div><button className="refresh" onClick={() => void refreshAttempts()}>Refresh ↻</button></div>
-      {attempts.length === 0 ? <div className="empty">Complete a checkout to see routing decisions here.</div> : <div className="table-wrap"><table><thead><tr><th>Attempt</th><th>Provider</th><th>Amount</th><th>Latency</th><th>Status</th></tr></thead><tbody>{attempts.map(item => <tr key={item.id}><td>#{item.id}</td><td>{item.provider ?? '—'}</td><td>{item.currency} {(item.amount_cents / 100).toFixed(2)}</td><td>{item.latency_ms ? `${item.latency_ms} ms` : '—'}</td><td><span className={`badge ${item.status}`}>{item.status}</span></td></tr>)}</tbody></table></div>}
+      {!accessToken ? <div className="empty">{authEnabled ? 'Sign in as a merchant to see recent payment attempts.' : 'Authentication is not configured for this build.'}</div> : attempts.length === 0 ? <div className="empty">Complete a checkout to see routing decisions here.</div> : <div className="table-wrap"><table><thead><tr><th>Attempt</th><th>Provider</th><th>Amount</th><th>Latency</th><th>Status</th></tr></thead><tbody>{attempts.map(item => <tr key={item.id}><td>#{item.id}</td><td>{item.provider ?? '—'}</td><td>{item.currency} {(item.amount_cents / 100).toFixed(2)}</td><td>{item.latency_ms ? `${item.latency_ms} ms` : '—'}</td><td><span className={`badge ${item.status}`}>{item.status}</span></td></tr>)}</tbody></table></div>}
     </section>
     <footer>SMART CHECKOUT <span>Built for payment systems learning · synthetic data only</span></footer>
   </main>

@@ -4,6 +4,7 @@ require "securerandom"
 
 class ProviderRouter
   PROVIDERS = %w[northstar bluebank].freeze
+  EXPLORATION_RATE = 0.10
   ML_URL = ENV.fetch("ML_URL", "http://localhost:8000")
 
   def initialize(amount_cents:, currency:, country:, merchant_category:, payment_method:, channel:)
@@ -22,9 +23,14 @@ class ProviderRouter
     scores = result&.fetch("scores", nil)
     if scores.present?
       best_provider = scores.max_by { |_key, value| value.to_f }.first
-      explore = SecureRandom.random_number < 0.10
-      provider = explore ? (scores.keys - [best_provider]).sample || best_provider : best_provider
-      propensity = provider == best_provider ? 0.95 : 0.05
+      others = scores.keys - [best_provider]
+      explore = others.any? && SecureRandom.random_number < EXPLORATION_RATE
+      provider = explore ? others.sample : best_provider
+      # Exact selection probability under this policy (uniform over the non-best providers).
+      propensity = if others.empty? then 1.0
+                   elsif provider == best_provider then 1.0 - EXPLORATION_RATE
+                   else EXPLORATION_RATE / others.size
+                   end
       reason = provider == best_provider ? "ml_model" : "simulated_exploration"
       return [provider, reason, {
         scores: scores,

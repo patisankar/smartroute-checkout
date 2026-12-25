@@ -6,4 +6,4 @@ from smart_checkout_ml.training import train_from_observed
 
 if __name__ == "__main__":
     result = train_from_observed()
-    print(f"Trained {result['model_name']} on {result['rows']} rows; saved {result['model_path']}")
+    print(f"Trained {result['model_name']} on {result['rows']} rows; promoted={result['promoted']}; path={result['model_path']}")

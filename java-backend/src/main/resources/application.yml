@@ -21,6 +21,9 @@ spring:
           time_zone: UTC
   flyway:
     enabled: true
+    # Rails may create its tables first on the shared DB; baseline at 0 so V1 still runs.
+    baseline-on-migrate: true
+    baseline-version: 0
   ai:
     mcp:
       server:
@@ -37,6 +40,11 @@ management:
       probes:
         enabled: true
 app:
-  service-token: ${JAVA_SERVICE_TOKEN:local-development-token}
-  mcp-service-token: ${MCP_SERVICE_TOKEN:local-mcp-token}
+  # No defaults: the service refuses to start without explicit tokens.
+  service-token: ${JAVA_SERVICE_TOKEN}
+  mcp-service-token: ${MCP_SERVICE_TOKEN}
   rails-api-url: ${RAILS_API_URL:http://localhost:3000}
+  oauth:
+    token-url: ${OAUTH_TOKEN_URL}
+    client-id: ${OAUTH_CLIENT_ID}
+    client-secret: ${OAUTH_CLIENT_SECRET}

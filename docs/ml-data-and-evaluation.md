@@ -33,9 +33,19 @@ The split is chronological by `transaction_id`: first 70% train, next 15% valida
 
 ## Online feedback and selection bias
 
-At checkout, only one provider is actually selected, so its outcome alone cannot tell us what the other provider would have done. In simulated traffic, the router explores an alternate eligible provider 10% of the time and records the selection propensity. Retraining applies inverse-propensity weights to these observed outcomes.
+At checkout, only one provider is actually selected, so its outcome alone cannot tell us what the other provider would have done. In simulated traffic, the router explores an alternate eligible provider 10% of the time and records the exact selection propensity: 0.90 for the best-scored provider and 0.10 divided across the others. Retraining weights each observed outcome by `1 / propensity` (clipped to a minimum propensity of 0.05). Only `succeeded` and `declined` outcomes are sent; `unknown` and `failed` attempts are never used as labels.
 
 The exploration policy is simulator-only. A real payment system would need explicit experiment controls, risk limits, monitoring, and approval before routing real customer payments this way.
+
+## Retraining, promotion, and versioning
+
+Rails posts each resolved outcome to the ML service, which deduplicates by `attempt_id` (kept in memory under a lock and persisted to a JSONL file, so retries and restarts do not double-count). After 100 new outcomes the service retrains in the background:
+
+1. Fit a candidate on the older rows and evaluate it on a holdout made of the newest 15% of the synthetic data plus the newest 15% of observed outcomes.
+2. Evaluate the serving model on the same holdout. Promote the candidate only if its Brier score is within 0.002 of the serving model's or better; otherwise keep the serving model.
+3. On promotion, refit on all rows and write the artifact atomically with a timestamped version, which Rails records in each routing decision.
+
+A partially written last observation line is ignored, and an unreadable artifact leaves the current model (or the cold-start prior) serving. `/outcomes` and `/train` require a service token. The gate protects against a bad batch but is not a substitute for the offline evaluation in the notebooks, and its holdout still contains simulator-generated data.
 
 ## Limits
 
