@@ -1,0 +1,17 @@
+.env
+.env.*
+!*.env.example
+node_modules/
+frontend/dist/
+backend/log/
+backend/tmp/
+backend/storage/
+ml/__pycache__/
+ml/data/model.joblib
+ml/data/observed_outcomes.jsonl
+ml/data/trained_outcome_count.txt
+ml/data/synthetic_outcomes.csv
+postgres_data/
+java-backend/target/
+
+.ipynb_checkpoints/

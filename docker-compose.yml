@@ -1,0 +1,110 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: smart_checkout_development
+    ports: ["5432:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ml:
+    build: ./ml
+    ports: ["8000:8000"]
+    volumes: ["ml_data:/app/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  java-execution:
+    build: ./java-backend
+    environment:
+      DB_HOST: db
+      DB_NAME: smart_checkout_development
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      JAVA_SERVICE_TOKEN: local-development-token
+      MCP_SERVICE_TOKEN: local-mcp-token
+      RAILS_API_URL: http://api:3000
+    ports: ["8081:8081"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  api:
+    build: ./backend
+    environment:
+      RAILS_ENV: development
+      DB_HOST: db
+      DB_NAME: smart_checkout_development
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      REDIS_URL: redis://redis:6379/0
+      ML_URL: http://ml:8000
+      JAVA_EXECUTION_URL: http://java-execution:8081
+      JAVA_SERVICE_TOKEN: local-development-token
+      FRONTEND_ORIGIN: http://localhost:5173
+    command: sh -c "bundle exec rails db:prepare && bundle exec rails server -b 0.0.0.0"
+    ports: ["3000:3000"]
+    healthcheck:
+      test: ["CMD", "ruby", "-rnet/http", "-e", "response = Net::HTTP.get_response(URI('http://127.0.0.1:3000/health')); exit(response.is_a?(Net::HTTPSuccess) ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      ml: { condition: service_healthy }
+      java-execution: { condition: service_healthy }
+
+  worker:
+    build: ./backend
+    environment:
+      RAILS_ENV: development
+      DB_HOST: db
+      DB_NAME: smart_checkout_development
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      REDIS_URL: redis://redis:6379/0
+      ML_URL: http://ml:8000
+    command: bundle exec sidekiq -C config/sidekiq.yml
+    depends_on:
+      api: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    environment:
+      VITE_API_URL: http://localhost:3000
+    ports: ["5173:5173"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  postgres_data:
+  ml_data:

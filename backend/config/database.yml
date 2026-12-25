@@ -1,0 +1,21 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+  host: <%= ENV.fetch("DB_HOST", "localhost") %>
+  port: <%= ENV.fetch("DB_PORT", 5432) %>
+  database: <%= ENV.fetch("DB_NAME", "smart_checkout_development") %>
+  username: <%= ENV.fetch("DB_USER", "postgres") %>
+  password: <%= ENV.fetch("DB_PASSWORD", "postgres") %>
+  sslmode: <%= ENV.fetch("DB_SSLMODE", "prefer") %>
+
+development:
+  <<: *default
+
+test:
+  <<: *default
+  database: smart_checkout_test
+
+production:
+  <<: *default
+  database: <%= ENV.fetch("DB_NAME", "smart_checkout_production") %>
