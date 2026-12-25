@@ -105,6 +105,20 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
+  notebooks:
+    profiles: ["notebooks"]
+    build:
+      context: ./ml
+      dockerfile: Dockerfile.notebooks
+    ports: ["8888:8888"]
+    volumes: ["./ml:/app"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/lab', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
 volumes:
   postgres_data:
   ml_data:

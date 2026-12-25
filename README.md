@@ -31,7 +31,7 @@ Docker builds the React, Rails, Java, and Python images. You do not need to inst
 | React UI | Node.js 24 and npm |
 | Rails API and Sidekiq | Ruby 3.3, Bundler, PostgreSQL client libraries |
 | Java API and MCP server | JDK 17 or later and Maven 3.9+ |
-| ML API and notebooks | Python 3.12 and pip; JupyterLab for notebooks |
+| ML API and notebooks | Docker handles both; Python 3.12 and pip are needed only to run them directly on the host |
 | Java integration tests | Docker plus JDK 17+ and Maven 3.9+ (Testcontainers starts PostgreSQL) |
 | Kubernetes deployment | `kubectl`, a configured AKS/EKS cluster, an ingress controller, and a container registry |
 
@@ -164,7 +164,15 @@ The ML walkthrough is split into two notebooks, following the model-selection/fi
 - `ml/notebooks/01_model_selection.ipynb` starts from the checkout decision, derives the supervised label and row, checks leakage, then compares Logistic Regression and Random Forest on validation data.
 - `ml/notebooks/02_final_evaluation.ipynb` evaluates the selected model on the held-out final time period and compares checkout-level routing outcomes with fixed-provider baselines.
 
-To run them locally, install the notebook dependencies and open the notebooks in JupyterLab or VS Code:
+To run the notebooks in Docker alongside the full stack, start the optional Compose profile:
+
+```sh
+docker compose --profile notebooks up --build
+```
+
+Open `http://localhost:8888/lab` and enter the local token `local-notebook-token`. The notebooks are mounted from `ml/notebooks`, so edits remain in the project folder. The normal `docker compose up --build` command does not start Jupyter.
+
+To run the notebooks directly on the host instead, install the notebook dependencies and open JupyterLab:
 
 ```sh
 python -m pip install -r ml/requirements-notebooks.txt
