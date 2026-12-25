@@ -12,6 +12,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 10s
+      start_interval: 1s
 
   redis:
     image: redis:7-alpine
@@ -21,6 +23,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+      start_period: 5s
+      start_interval: 1s
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
@@ -48,6 +52,7 @@ services:
       timeout: 3s
       retries: 12
       start_period: 30s
+      start_interval: 2s
 
   java-execution:
     build: ./java-backend
@@ -58,6 +63,8 @@ services:
       DB_PASSWORD: postgres
       JAVA_SERVICE_TOKEN: local-development-token
       MCP_SERVICE_TOKEN: local-mcp-token
+      # Local dev only: quicker JVM startup (C1 compiler only, serial GC).
+      JAVA_TOOL_OPTIONS: "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC"
       RAILS_API_URL: http://api:3000
       OAUTH_TOKEN_URL: http://keycloak:8080/realms/smartroute/protocol/openid-connect/token
       OAUTH_CLIENT_ID: smartroute-mcp
@@ -71,6 +78,7 @@ services:
       timeout: 3s
       retries: 12
       start_period: 30s
+      start_interval: 2s
 
   api:
     build: ./backend
@@ -97,6 +105,7 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+      start_interval: 2s
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -130,8 +139,6 @@ services:
       VITE_OIDC_AUTHORITY: http://localhost:8180/realms/smartroute
       VITE_OIDC_CLIENT_ID: smartroute-web
     ports: ["5173:5173"]
-    depends_on:
-      api: { condition: service_healthy }
 
   notebooks:
     profiles: ["notebooks"]
@@ -146,6 +153,7 @@ services:
       timeout: 3s
       retries: 12
       start_period: 20s
+      start_interval: 2s
 
 volumes:
   postgres_data:

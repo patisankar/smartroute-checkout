@@ -1,0 +1,17 @@
+{
+  "name": "smartroute-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "install:browsers": "playwright install chromium",
+    "test": "playwright test",
+    "test:chaos": "E2E_CHAOS=1 playwright test tests/failure-recovery.spec.ts"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@playwright/test": "^1.50.0",
+    "@types/node": "^22.0.0",
+    "typescript": "~5.8.3"
+  }
+}

@@ -162,6 +162,7 @@ All payment outcomes are simulated. There is no card collection, real provider i
 - `frontend/` — React checkout and operations UI
 - `ml/` — synthetic data generation, training, and scoring API
 - `keycloak/` — local OIDC realm (clients, roles, demo users)
+- `e2e/` — Playwright and MCP-client end-to-end tests against the Compose stack
 - `k8s/` — plain Kubernetes manifests
 - `docs/` — [problem scope](docs/problem-and-scope.md), [system design](docs/system-design.md), [low-level design](docs/low-level-design.md), and [ML data and evaluation](docs/ml-data-and-evaluation.md)
 
@@ -207,7 +208,8 @@ The suite starts a disposable PostgreSQL 16 container with Testcontainers and ru
 
 - `JAVA_SERVICE_TOKEN` and `MCP_SERVICE_TOKEN` have no defaults in the Java service, and the ML `/outcomes` and `/train` endpoints fail closed without `ML_SERVICE_TOKEN`. Compose sets local-only values. The Kubernetes ingress does not route `/mcp`.
 - **OAuth 2.0 / OIDC:** the attempt list and detail endpoints require a bearer access token (RS256 JWT) validated against the provider's JWKS (`OIDC_ISSUER`, `OIDC_JWKS_URL`, `OIDC_AUDIENCE`). Role `ops` sees every merchant; role `merchant` sees only attempts matching the token's `merchant_id` claim. Checkout itself stays public. The React app signs in with the authorization-code flow with PKCE, holding tokens in memory. The MCP server calls Rails with a client-credentials token. Compose runs Keycloak (realm in [keycloak/](keycloak/)) at `http://localhost:8180`; local users are `ops`/`ops` and `merchant`/`merchant`, and the demo `merchant_id` is a fixed claim (`demo`) on the web client. These credentials are for local development only.
-- **Tests:** Java (above); ML: `cd ml && pip install -r requirements-dev.txt && pytest` (service auth, dedupe, cold start, promotion gate); Rails (needs Postgres): `cd backend && RAILS_ENV=test bundle exec rails db:prepare && bundle exec rails test` (replay and re-drive, terminal failures, validation, router fallback and propensity, bearer-token auth and merchant scoping, GraphQL). The frontend has no automated tests yet.
+- **Tests:** Java (above); ML: `cd ml && pip install -r requirements-dev.txt && pytest` (service auth, dedupe, cold start, promotion gate); Rails (needs Postgres): `cd backend && RAILS_ENV=test bundle exec rails db:prepare && bundle exec rails test` (replay and re-drive, terminal failures, validation, router fallback and propensity, bearer-token auth and merchant scoping, GraphQL). Frontend: `cd frontend && npm install && npm test` (Vitest: idempotency-key rotation rules and the checkout form against a mocked API).
+- **End-to-end** (needs the full stack running): `docker compose --profile ml up --build`, then `cd e2e && npm install && npm run install:browsers && npm test`. It covers REST and GraphQL checkout idempotency, the checkout and sign-in UI in a real browser (Playwright), and an AI-client flow that calls the three MCP tools through the Spring AI server (which also proves the Java-to-Rails OAuth token). `npm run test:chaos` additionally stops the Java container to check that an outage ends as `unknown` and a replay resolves it; it restarts the container itself.
 
 ## GraphQL
 

@@ -15,7 +15,7 @@ The client is a single component, [App.tsx](../frontend/src/App.tsx). It has lit
 | Authorization-code flow with PKCE | [auth.ts](../frontend/src/auth.ts) (`oidc-client-ts`). Tokens stay in memory, only redirect state is in `sessionStorage`; a reload signs in again through the provider's SSO session. The checkout form works without signing in |
 | Build-time configuration | `VITE_API_URL`, `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID` |
 
-Gaps: the access token is not refreshed silently (after it expires the merchant view asks you to sign in again), no component decomposition, no data-fetching layer (a custom hook or React Query), no status polling for `pending` or `unknown`, and no tests.
+Gaps: the access token is not refreshed silently (after it expires the merchant view asks you to sign in again), no component decomposition, no data-fetching layer (a custom hook or React Query), and no status polling for `pending` or `unknown`. Tests: Vitest covers the key-rotation rule in `checkout.ts` and the form against a mocked API; Playwright covers the real flow.
 
 ## 1. Rails API (checkout owner)
 
@@ -252,4 +252,4 @@ The merchant view token lives in browser memory only. The local Keycloak realm s
 - **Java 4xx classification** treats every 4xx except 401, 403, 408 and 429 as terminal, so a provider-side 409 from a legitimate race would also end as `failed`.
 - **Browser token is not refreshed silently**; after it expires the merchant view asks you to sign in again.
 - **Retrain gate is modest.** The holdout still includes simulator data, and the 0.002 tolerance is a fixed constant.
-- **No frontend tests**, and the end-to-end stack (Rails to Java to ML) is not covered by an automated test.
+- **End-to-end tests are written but not yet part of any CI run**, and they don't cover live retraining or the ML outcome path.

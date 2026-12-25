@@ -96,7 +96,9 @@ Design targets, not yet implemented:
 - **Java:** a Spring Boot integration suite using Testcontainers PostgreSQL exercises the HTTP endpoint, Flyway migration, JPA persistence, replay/idempotency, provider-mismatch conflict, execution and MCP token protection, and request validation; `RailsTokenProviderTest` covers the OAuth token cache. Run with `cd java-backend && mvn test`. Docker is required and the suite fails, not skips, without it.
 - **Rails** (minitest, needs Postgres): replay and re-drive of `unknown`/`pending`, terminal `failed`, conflicts, input validation, router fallback and propensity, bearer-token verification (wrong issuer, audience, expired, foreign key), merchant scoping, and GraphQL auth, pagination, typed errors, and limits.
 - **ML** (pytest): service-token auth, outcome dedupe across restarts, cold-start scoring, corrupt-model handling, and the promotion gate against a poisoned batch.
-- **Not covered yet:** the frontend, and the complete Rails-to-Java-to-ML stack end to end.
+- **Frontend** (Vitest): the idempotency-key rule (kept on `pending`/`unknown` and on request errors, rotated on a final status) against a mocked API.
+- **End-to-end** (Playwright plus the MCP TypeScript client, run against the Compose stack): REST and GraphQL idempotency, the checkout and sign-in UI, the MCP tool flow as an AI client would use it, and an opt-in failure-recovery test that stops the Java service and verifies the `unknown` to resolved path.
+- **Not covered yet:** ML retraining through the live stack, and load or incident drills.
 
 ## Design discussion prompts
 

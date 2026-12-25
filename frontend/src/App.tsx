@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { authEnabled, restoreSession, signIn, signOut } from './auth'
+import { isFinalStatus } from './checkout'
 
 type Attempt = {
   id: number
@@ -72,7 +73,7 @@ export default function App() {
       setAttempt(body)
       // Only a final outcome ends this checkout. For pending/unknown keep the key so
       // pressing Pay again replays the same attempt instead of creating a duplicate.
-      if (body.status === 'succeeded' || body.status === 'declined' || body.status === 'failed') {
+      if (isFinalStatus(body.status)) {
         const nextKey = crypto.randomUUID()
         keyRef.current = nextKey
         setIdempotencyKey(nextKey)
